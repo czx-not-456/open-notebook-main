@@ -495,6 +495,9 @@ export const ptBR = {
     sessionDeleted: "Sessão excluída",
   },
   searchPage: {
+    comparePapers: "Compare notebook papers",
+    compareHint: "Analyze 2 to 6 sources from one notebook, using their parsed text as evidence.",
+    selectOneNotebook: "Select one notebook.",
     askAndSearch: "Perguntar e Buscar",
     chooseAMode: "Escolha um modo",
     askBeta: "Perguntar (beta)",

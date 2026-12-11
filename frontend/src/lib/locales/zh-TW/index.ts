@@ -495,6 +495,9 @@ export const zhTW = {
     sessionDeleted: "會話已刪除",
   },
   searchPage: {
+    comparePapers: "比較 Notebook 文獻",
+    compareHint: "逐篇分析所選 Notebook 中的 2 至 6 篇文獻；僅從已解析正文提取證據。",
+    selectOneNotebook: "請選擇一個 Notebook。",
     askAndSearch: "提問與搜尋",
     chooseAMode: "選擇模式",
     askBeta: "提問 (beta)",

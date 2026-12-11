@@ -49,6 +49,7 @@ export default function SearchPage() {
 
   // Ask state
   const [askQuestion, setAskQuestion] = useState(urlMode === 'ask' ? urlQuery : '')
+  const [comparePapers, setComparePapers] = useState(false)
 
   // Advanced models dialog
   const [showAdvancedModels, setShowAdvancedModels] = useState(false)
@@ -111,6 +112,7 @@ export default function SearchPage() {
 
   const handleAsk = useCallback(() => {
     if (!askQuestion.trim() || !defaultAskModel) return
+    if (comparePapers && scopeNotebookIds.length !== 1) return
 
     const models = customModels || {
       strategy: defaultAskModel,
@@ -118,8 +120,11 @@ export default function SearchPage() {
       finalAnswer: defaultAskModel
     }
 
-    ask.sendAsk(askQuestion, models, { notebookIds: scopeNotebookIds })
-  }, [askQuestion, defaultAskModel, customModels, scopeNotebookIds, ask])
+    ask.sendAsk(askQuestion, models, {
+      notebookIds: scopeNotebookIds,
+      ...(comparePapers ? { mode: 'compare' } : {})
+    })
+  }, [askQuestion, defaultAskModel, customModels, scopeNotebookIds, comparePapers, ask])
 
   // Auto-trigger search/ask when arriving with URL params
   useEffect(() => {
@@ -205,7 +210,7 @@ export default function SearchPage() {
                     onKeyDown={(e) => {
                       // Submit on Cmd/Ctrl+Enter
                       if (
-                        hasEmbeddingModel &&
+                        (hasEmbeddingModel || comparePapers) &&
                         (e.metaKey || e.ctrlKey) &&
                         e.key === 'Enter' &&
                         !ask.isStreaming &&
@@ -219,7 +224,7 @@ export default function SearchPage() {
                     rows={3}
                     aria-label={t('common.accessibility.enterQuestion')}
                   />
-                  {hasEmbeddingModel && (
+                  {(hasEmbeddingModel || comparePapers) && (
                     <p className="text-xs text-muted-foreground">{t('searchPage.pressToSubmit')}</p>
                   )}
                 </div>
@@ -230,9 +235,24 @@ export default function SearchPage() {
                   onChange={setScopeNotebookIds}
                   disabled={ask.isStreaming}
                 />
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={comparePapers}
+                    onChange={(event) => setComparePapers(event.target.checked)}
+                    disabled={ask.isStreaming}
+                  />
+                  {t('searchPage.comparePapers')}
+                </label>
+                {comparePapers && (
+                  <p className="text-xs text-muted-foreground">
+                    {t('searchPage.compareHint')}
+                    {scopeNotebookIds.length !== 1 && ` ${t('searchPage.selectOneNotebook')}`}
+                  </p>
+                )}
 
                 {/* Models Display */}
-                {!hasEmbeddingModel ? (
+                {!hasEmbeddingModel && !comparePapers ? (
                   <div className="flex items-center gap-2 p-3 text-sm text-warn bg-warn-tint rounded-md">
                     <AlertCircle className="h-4 w-4" />
                     <span>{t('searchPage.noEmbeddingModel')}</span>
@@ -271,7 +291,7 @@ export default function SearchPage() {
                     <div className="flex flex-col sm:flex-row gap-2">
                       <Button
                         onClick={handleAsk}
-                        disabled={ask.isStreaming || !askQuestion.trim()}
+                        disabled={ask.isStreaming || !askQuestion.trim() || (comparePapers && scopeNotebookIds.length !== 1)}
                         className="w-full"
                       >
                         {ask.isStreaming ? (

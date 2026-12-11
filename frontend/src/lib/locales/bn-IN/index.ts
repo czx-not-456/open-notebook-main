@@ -495,6 +495,9 @@ export const bnIN = {
     sessionDeleted: "সেশন মুছে ফেলা হয়েছে",
   },
   searchPage: {
+    comparePapers: "Compare notebook papers",
+    compareHint: "Analyze 2 to 6 sources from one notebook, using their parsed text as evidence.",
+    selectOneNotebook: "Select one notebook.",
     askAndSearch: "জিজ্ঞাসা ও অনুসন্ধান",
     chooseAMode: "একটি মোড বেছে নিন",
     askBeta: "জিজ্ঞাসা (বেটা)",

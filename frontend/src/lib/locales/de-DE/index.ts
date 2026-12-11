@@ -498,6 +498,9 @@ export const deDE = {
     sessionDeleted: "Sitzung gelöscht",
   },
   searchPage: {
+    comparePapers: "Compare notebook papers",
+    compareHint: "Analyze 2 to 6 sources from one notebook, using their parsed text as evidence.",
+    selectOneNotebook: "Select one notebook.",
     askAndSearch: "Fragen und Suchen",
     chooseAMode: "Modus wählen",
     askBeta: "Fragen (Beta)",

@@ -495,6 +495,9 @@ export const jaJP = {
     sessionDeleted: "セッションを削除しました",
   },
   searchPage: {
+    comparePapers: "Compare notebook papers",
+    compareHint: "Analyze 2 to 6 sources from one notebook, using their parsed text as evidence.",
+    selectOneNotebook: "Select one notebook.",
     askAndSearch: "質問と検索",
     chooseAMode: "モードを選択",
     askBeta: "質問（ベータ）",

@@ -42,6 +42,31 @@ describe('useAsk under React StrictMode', () => {
     vi.clearAllMocks()
   })
 
+  it('sends compare mode and the selected notebook to the existing Ask stream', async () => {
+    vi.mocked(searchApi.askKnowledgeBase).mockResolvedValue(
+      sseStream([
+        { type: 'answer', content: 'Paper A [source:a]' },
+        { type: 'final_answer', content: '| Paper | Method |' },
+        { type: 'complete', final_answer: '| Paper | Method |' },
+      ]) as any
+    )
+
+    const { result } = renderHook(() => useAsk(), { wrapper: StrictMode })
+    await act(async () => {
+      await result.current.sendAsk('compare', MODELS, {
+        notebookIds: ['notebook:research'], mode: 'compare'
+      })
+    })
+
+    expect(searchApi.askKnowledgeBase).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'compare', notebook_ids: ['notebook:research']
+      }),
+      expect.any(AbortSignal)
+    )
+    expect(result.current.finalAnswer).toContain('| Paper |')
+  })
+
   it('clears the loading state and exposes the answer when the stream completes', async () => {
     vi.mocked(searchApi.askKnowledgeBase).mockResolvedValue(
       sseStream([

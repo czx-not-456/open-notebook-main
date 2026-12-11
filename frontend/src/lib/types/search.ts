@@ -34,6 +34,7 @@ export interface SearchResponse {
 // Ask types
 export interface AskRequest {
   question: string
+  mode?: 'ask' | 'compare'
   strategy_model: string
   answer_model: string
   final_answer_model: string

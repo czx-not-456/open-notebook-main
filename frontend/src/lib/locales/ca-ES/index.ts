@@ -495,6 +495,9 @@ export const caES = {
     sessionDeleted: "S'ha suprimit la sessió",
   },
   searchPage: {
+    comparePapers: "Compare notebook papers",
+    compareHint: "Analyze 2 to 6 sources from one notebook, using their parsed text as evidence.",
+    selectOneNotebook: "Select one notebook.",
     askAndSearch: "Pregunta i cerca",
     chooseAMode: "Tria un mode",
     askBeta: "Pregunta (beta)",

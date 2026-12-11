@@ -7,6 +7,7 @@ models that exhaust their budget while thinking (#1221).
 """
 
 import json
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -20,8 +21,10 @@ from open_notebook.graphs.ask import (
     Strategy,
     ThreadState,
     call_model_with_messages,
+    compare_sources,
     provide_answer,
     trigger_queries,
+    write_comparison,
     write_final_answer,
 )
 
@@ -239,3 +242,95 @@ class TestNotebookScope:
             await provide_answer(state, EMPTY_CONFIG)  # type: ignore[arg-type]
         assert search.await_args is not None
         assert search.await_args.kwargs["notebook_ids"] is None
+
+
+class TestLiteratureComparison:
+    @pytest.mark.asyncio
+    async def test_each_linked_source_is_analyzed_and_cited(self):
+        sources = [
+            SimpleNamespace(
+                id="source:first", title="Paper A", full_text="Method A, result A"
+            ),
+            SimpleNamespace(
+                id="source:second", title="Paper B", full_text="Method B, result B"
+            ),
+        ]
+        notebook = MagicMock()
+        notebook.get_sources = AsyncMock(return_value=sources)
+        extracts = [
+            {
+                "research_question": "Q A",
+                "method": "Method A",
+                "innovation": "A",
+                "experiments_and_results": "Result A",
+                "limitations": "未在文献中报告",
+            },
+            {
+                "research_question": "Q B",
+                "method": "Method B",
+                "innovation": "B",
+                "experiments_and_results": "Result B",
+                "limitations": "未在文献中报告",
+            },
+        ]
+        model = MagicMock()
+        model.ainvoke = AsyncMock(
+            side_effect=[MagicMock(content=json.dumps(item)) for item in extracts]
+        )
+        state = cast(
+            ThreadState,
+            {
+                "question": "Compare methods",
+                "mode": "compare",
+                "notebook_ids": ["notebook:research"],
+            },
+        )
+        with (
+            patch(
+                "open_notebook.graphs.ask.Notebook.get",
+                new=AsyncMock(return_value=notebook),
+            ),
+            patch(
+                "open_notebook.graphs.ask.provision_langchain_model",
+                new=AsyncMock(return_value=model),
+            ),
+        ):
+            result = await compare_sources(state, EMPTY_CONFIG)
+        notebook.get_sources.assert_awaited_once_with(include_full_text=True)
+        assert model.ainvoke.await_count == 2
+        assert [item["id"] for item in result["comparison"]] == [
+            "source:first",
+            "source:second",
+        ]
+
+        final = await write_comparison(
+            cast(
+                ThreadState,
+                {"question": "Compare methods", "comparison": result["comparison"]},
+            ),
+            EMPTY_CONFIG,
+        )
+        answer = final["final_answer"]
+        assert "| 文献 |" in answer
+        assert "Method A [source:first]" in answer
+        assert "Method B [source:second]" in answer
+        assert "未在文献中报告 [source:first]" in answer
+
+    @pytest.mark.asyncio
+    async def test_model_supplied_citation_cannot_create_a_new_reference(self):
+        item = {
+            "id": "source:first",
+            "title": "Paper A",
+            "truncated": False,
+            "research_question": "Q",
+            "method": "M [source:invented]",
+            "innovation": "I",
+            "experiments_and_results": "R",
+            "limitations": "L",
+        }
+        final = await write_comparison(
+            cast(ThreadState, {"question": "Compare", "comparison": [item]}),
+            EMPTY_CONFIG,
+        )
+        assert "[source:invented]" not in final["final_answer"]
+        assert "[source:first]" in final["final_answer"]

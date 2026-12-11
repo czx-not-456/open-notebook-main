@@ -10,10 +10,11 @@ from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
 
 from open_notebook.ai.provision import provision_langchain_model
-from open_notebook.domain.notebook import vector_search
+from open_notebook.domain.notebook import Notebook, vector_search
 from open_notebook.exceptions import (
     ExternalServiceError,
     IncompleteGenerationError,
+    InvalidInputError,
     OpenNotebookError,
 )
 from open_notebook.utils import clean_thinking_content
@@ -54,12 +55,179 @@ class Strategy(BaseModel):
 
 class ThreadState(TypedDict):
     question: str
+    mode: str
     strategy: Strategy
     answers: Annotated[list, operator.add]
     final_answer: str
     # Optional notebook scope: when non-empty, every search the strategy fans
     # out runs only against sources/notes linked to these notebooks (#574, #87).
     notebook_ids: list
+    comparison: list
+
+
+class SourceComparison(BaseModel):
+    research_question: str
+    method: str
+    innovation: str
+    experiments_and_results: str
+    limitations: str
+
+
+COMPARISON_SOURCE_LIMIT = 6
+COMPARISON_TEXT_LIMIT = 16000
+
+
+async def compare_sources(state: ThreadState, config: RunnableConfig) -> dict:
+    """Read every linked source, because global top-k Ask search can omit papers."""
+    try:
+        notebook_ids = state.get("notebook_ids") or []
+        if len(notebook_ids) != 1:
+            raise InvalidInputError("Comparison requires exactly one notebook")
+        notebook = await Notebook.get(notebook_ids[0])
+        sources = await notebook.get_sources(include_full_text=True)
+        if not 2 <= len(sources) <= COMPARISON_SOURCE_LIMIT:
+            raise InvalidInputError(
+                f"Comparison requires 2 to {COMPARISON_SOURCE_LIMIT} sources in the notebook"
+            )
+
+        parser: PydanticOutputParser[SourceComparison] = PydanticOutputParser(
+            pydantic_object=SourceComparison
+        )
+        comparisons = []
+        for source in sources:
+            source_id = str(source.id)
+            text = source.full_text or ""
+            truncated = len(text) > COMPARISON_TEXT_LIMIT
+            if text.strip():
+                prompt = Prompter(
+                    prompt_template="ask/comparison_source", parser=parser
+                ).render(
+                    data={
+                        "question": state["question"],
+                        "source_id": source_id,
+                        "title": source.title or source_id,
+                        "content": text[:COMPARISON_TEXT_LIMIT],
+                        "truncated": truncated,
+                    }
+                )
+                model = await provision_langchain_model(
+                    prompt,
+                    config.get("configurable", {}).get("answer_model"),
+                    "tools",
+                    max_tokens=ASK_MAX_TOKENS,
+                    structured=dict(type="json"),
+                )
+                response = await model.ainvoke(prompt)
+                content = clean_thinking_content(extract_text_content(response.content))
+                details = parser.parse(content).model_dump()
+            else:
+                details = {
+                    field: "未在文献中报告" for field in SourceComparison.model_fields
+                }
+            comparisons.append(
+                {
+                    "id": source_id,
+                    "title": source.title or source_id,
+                    "truncated": truncated,
+                    **details,
+                }
+            )
+        return {
+            "comparison": comparisons,
+            "answers": [
+                f"{item['title']} [{item['id']}]: "
+                f"{item['research_question']}; {item['method']}; {item['innovation']}; "
+                f"{item['experiments_and_results']}; {item['limitations']}"
+                for item in comparisons
+            ],
+        }
+    except OpenNotebookError:
+        raise
+    except Exception as e:
+        error_class, user_message = classify_error(e)
+        raise error_class(user_message) from e
+
+
+def _table_cell(value: str, source_id: str) -> str:
+    text = (value or "").strip() or "未在文献中报告"
+    text = text.replace("[source:", "［source:").replace("[note:", "［note:")
+    return f"{text.replace('|', '｜').replace(chr(10), ' ')} [{source_id}]"
+
+
+async def write_comparison(state: ThreadState, config: RunnableConfig) -> dict:
+    comparisons = state["comparison"]
+    rows = [
+        "| 文献 | 研究问题 | 核心方法 | 创新点 | 实验设计与结果 | 局限性 |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for item in comparisons:
+        source_id = item["id"]
+        columns = [
+            item["research_question"],
+            item["method"],
+            item["innovation"],
+            item["experiments_and_results"],
+            item["limitations"],
+        ]
+        cells = [_table_cell(value, source_id) for value in columns]
+        title = str(item["title"]).replace("|", "｜")
+        rows.append(f"| {title} [{source_id}] | " + " | ".join(cells) + " |")
+
+    def bullets(field: str) -> str:
+        return "\n".join(
+            f"- {item['title']}: {_table_cell(item[field], item['id'])}"
+            for item in comparisons
+        )
+
+    lines = [
+        "## 文献横向对比",
+        "",
+        *rows,
+        "",
+        "## 研究方法的联系与区别",
+        "",
+        "下列方法描述逐篇列出；相同术语不自动证明方法等价。",
+        "",
+        bullets("method"),
+        "",
+        "## 技术发展脉络",
+        "",
+        "仅凭当前提取字段无法可靠确定发表先后及技术继承关系；需核对原文日期和明确的引用关系。",
+        "",
+        "## 各研究的优点与局限",
+        "",
+        "创新点（原文提取）：",
+        "",
+        bullets("innovation"),
+        "",
+        "局限性（原文提取）：",
+        "",
+        bullets("limitations"),
+        "",
+        "## 综合研究结论",
+        "",
+        "以下是各文献报告的结果，不将不同实验直接合并为统一效果：",
+        "",
+        bullets("experiments_and_results"),
+        "",
+        "## 当前研究空白与未来方向",
+        "",
+        "可能的研究空白仅从上述局限性推导，属于后续研究建议，不能视为论文已经验证的结论。"
+        "可优先设计针对各项局限性的补充实验，并核对原文证据。",
+        "",
+        "## 原文证据与引用来源",
+        "",
+        "\n".join(f"- {item['title']} [{item['id']}]" for item in comparisons),
+    ]
+    if any(item["truncated"] for item in comparisons):
+        lines.extend(
+            [
+                "",
+                "> 部分文献正文超过 16,000 字符，仅分析了开头片段；"
+                "未报告表示该片段中未找到，结论需结合原文复核。",
+            ]
+        )
+    return {"final_answer": "\n".join(lines)}
 
 
 async def call_model_with_messages(state: ThreadState, config: RunnableConfig) -> dict:
@@ -195,9 +363,17 @@ agent_state = StateGraph(ThreadState)
 agent_state.add_node("agent", call_model_with_messages)
 agent_state.add_node("provide_answer", provide_answer)
 agent_state.add_node("write_final_answer", write_final_answer)
-agent_state.add_edge(START, "agent")
+agent_state.add_node("compare_sources", compare_sources)
+agent_state.add_node("write_comparison", write_comparison)
+agent_state.add_conditional_edges(
+    START,
+    lambda state: "compare_sources" if state.get("mode") == "compare" else "agent",
+    ["agent", "compare_sources"],
+)
 agent_state.add_conditional_edges("agent", trigger_queries, ["provide_answer"])
 agent_state.add_edge("provide_answer", "write_final_answer")
 agent_state.add_edge("write_final_answer", END)
+agent_state.add_edge("compare_sources", "write_comparison")
+agent_state.add_edge("write_comparison", END)
 
 graph = agent_state.compile()

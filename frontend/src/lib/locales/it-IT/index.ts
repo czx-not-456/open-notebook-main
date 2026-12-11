@@ -495,6 +495,9 @@ export const itIT = {
     sessionDeleted: "Sessione eliminata",
   },
   searchPage: {
+    comparePapers: "Compare notebook papers",
+    compareHint: "Analyze 2 to 6 sources from one notebook, using their parsed text as evidence.",
+    selectOneNotebook: "Select one notebook.",
     askAndSearch: "Chiedi e cerca",
     chooseAMode: "Scegli una modalità",
     askBeta: "Chiedi (beta)",

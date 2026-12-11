@@ -495,6 +495,9 @@ export const ruRU = {
     sessionDeleted: "Сессия удалена",
   },
   searchPage: {
+    comparePapers: "Compare notebook papers",
+    compareHint: "Analyze 2 to 6 sources from one notebook, using their parsed text as evidence.",
+    selectOneNotebook: "Select one notebook.",
     askAndSearch: "Запрос и поиск",
     chooseAMode: "Выберите режим",
     askBeta: "Запрос (бета)",

@@ -1,4 +1,7 @@
 .env
+.env.dev
+dev_notebook_data/
+dev_surreal_data/
 prompts/patterns/user/
 /notebooks/
 data/

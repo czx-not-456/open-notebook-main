@@ -80,6 +80,7 @@ async def stream_ask_response(
     answer_model: Model,
     final_answer_model: Model,
     notebook_ids: List[str],
+    mode: str = "ask",
 ) -> AsyncGenerator[str, None]:
     """Stream the ask response as Server-Sent Events."""
     try:
@@ -88,7 +89,7 @@ async def stream_ask_response(
         # LangGraph accepts a partial state dict at runtime, but its typed
         # overloads require the full state type (langgraph typing limitation).
         async for chunk in ask_graph.astream(  # type: ignore[call-overload]
-            input=dict(question=question, notebook_ids=notebook_ids),
+            input=dict(question=question, notebook_ids=notebook_ids, mode=mode),
             config=dict(
                 configurable=dict(
                     strategy_model=strategy_model.id,
@@ -109,13 +110,17 @@ async def stream_ask_response(
                 }
                 yield f"data: {json.dumps(strategy_data)}\n\n"
 
-            elif "provide_answer" in chunk:
-                for answer in chunk["provide_answer"]["answers"]:
+            elif "provide_answer" in chunk or "compare_sources" in chunk:
+                for answer in (
+                    chunk.get("provide_answer") or chunk.get("compare_sources")
+                )["answers"]:
                     answer_data = {"type": "answer", "content": answer}
                     yield f"data: {json.dumps(answer_data)}\n\n"
 
-            elif "write_final_answer" in chunk:
-                final_answer = chunk["write_final_answer"]["final_answer"]
+            elif "write_final_answer" in chunk or "write_comparison" in chunk:
+                final_answer = (
+                    chunk.get("write_final_answer") or chunk.get("write_comparison")
+                )["final_answer"]
                 final_data = {"type": "final_answer", "content": final_answer}
                 yield f"data: {json.dumps(final_data)}\n\n"
 
@@ -144,6 +149,8 @@ async def ask_knowledge_base(ask_request: AskRequest):
         # Cheapest check first: a malformed or unknown scope fails before any
         # model lookup or embedding check can mask it.
         notebook_ids = await resolve_notebook_scope(ask_request.scope_notebook_ids)
+        if ask_request.mode == "compare" and len(notebook_ids) != 1:
+            raise InvalidInputError("Comparison requires exactly one notebook")
 
         # Validate models exist
         strategy_model = await Model.get(ask_request.strategy_model)
@@ -167,7 +174,7 @@ async def ask_knowledge_base(ask_request: AskRequest):
             )
 
         # Check if embedding model is available
-        if not await model_manager.get_embedding_model():
+        if ask_request.mode == "ask" and not await model_manager.get_embedding_model():
             raise HTTPException(
                 status_code=400,
                 detail="Ask feature requires an embedding model. Please configure one in the Models section.",
@@ -181,6 +188,7 @@ async def ask_knowledge_base(ask_request: AskRequest):
                 answer_model,
                 final_answer_model,
                 notebook_ids,
+                ask_request.mode,
             ),
             media_type="text/event-stream",
             headers={
@@ -206,6 +214,8 @@ async def ask_knowledge_base_simple(ask_request: AskRequest):
         # Cheapest check first: a malformed or unknown scope fails before any
         # model lookup or embedding check can mask it.
         notebook_ids = await resolve_notebook_scope(ask_request.scope_notebook_ids)
+        if ask_request.mode == "compare" and len(notebook_ids) != 1:
+            raise InvalidInputError("Comparison requires exactly one notebook")
 
         # Validate models exist
         strategy_model = await Model.get(ask_request.strategy_model)
@@ -229,7 +239,7 @@ async def ask_knowledge_base_simple(ask_request: AskRequest):
             )
 
         # Check if embedding model is available
-        if not await model_manager.get_embedding_model():
+        if ask_request.mode == "ask" and not await model_manager.get_embedding_model():
             raise HTTPException(
                 status_code=400,
                 detail="Ask feature requires an embedding model. Please configure one in the Models section.",
@@ -240,7 +250,11 @@ async def ask_knowledge_base_simple(ask_request: AskRequest):
         # LangGraph accepts a partial state dict at runtime, but its typed
         # overloads require the full state type (langgraph typing limitation).
         async for chunk in ask_graph.astream(  # type: ignore[call-overload]
-            input=dict(question=ask_request.question, notebook_ids=notebook_ids),
+            input=dict(
+                question=ask_request.question,
+                notebook_ids=notebook_ids,
+                mode=ask_request.mode,
+            ),
             config=dict(
                 configurable=dict(
                     strategy_model=strategy_model.id,
@@ -250,8 +264,10 @@ async def ask_knowledge_base_simple(ask_request: AskRequest):
             ),
             stream_mode="updates",
         ):
-            if "write_final_answer" in chunk:
-                final_answer = chunk["write_final_answer"]["final_answer"]
+            if "write_final_answer" in chunk or "write_comparison" in chunk:
+                final_answer = (
+                    chunk.get("write_final_answer") or chunk.get("write_comparison")
+                )["final_answer"]
 
         if not final_answer:
             raise HTTPException(status_code=500, detail="No answer generated")
