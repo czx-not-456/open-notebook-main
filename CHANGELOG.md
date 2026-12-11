@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Field-level source evidence for literature analysis.** Compare and survey now expose a quote and source/chunk ID for each accepted paper fact; unsupported or ambiguously attributed fields are marked unreported.
 - **Research survey mode in Ask.** Reuses per-source extraction to produce a cited Markdown survey with a comparison table and separately marked synthesis.
 - **Notebook literature comparison in Ask.** An optional comparison mode reads each parsed source in one notebook, produces a cited cross-paper table, and summarizes methods, evidence, limitations and research gaps. Regular Ask remains unchanged.
 

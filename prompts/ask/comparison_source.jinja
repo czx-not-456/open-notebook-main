@@ -3,15 +3,22 @@ Question: {{question}}
 Source: {{title}} [{{source_id}}]
 {% if truncated %}Selected excerpts from several sections are available. Treat anything absent from these excerpts as unreported in the available text.{% endif %}
 
-Extract these five fields from the source text only: research question, core method,
-innovation, experimental design and results, and limitations. Preserve any numeric
-results exactly. For a field with no explicit evidence, write "未在文献中报告".
-Do not infer missing experiments, dates, authors, claims or limitations.
-PDF extraction may mix columns. Attribute a method or result to this paper only
-when the excerpt clearly states it is this paper's own work; mentions of other
-methods, baselines and related work are not evidence for this paper's method.
-If attribution is ambiguous, use "未在文献中报告".
-Keep each field concise. Output only the JSON object required below.
+Extract six fields: research_problem, method, contribution, experiment, result,
+and limitation. For every field return an object with value, evidence (one or
+more EXACT verbatim substrings of a chunk), source_id, chunk_id, and verified.
+Use the exact source_id above and the exact [CHUNK ...] ID containing the quote.
+The backend decides verification; set verified=false in your candidate output.
+Keep values concise and preserve numeric results exactly as quoted.
+For a field without clear evidence, use value "未在文献中报告", evidence [],
+chunk_id "", and verified=false.
+PDF extraction may mix columns. Only attribute the target paper's own method,
+experiment or result to it. Related work, baselines, and other methods are NOT
+the target paper's contribution. A quote about those belongs to no fact field.
+For method and contribution, cite an opening or method chunk. For experiment
+and result, cite a method, experiment or result chunk when it directly reports
+this paper's own evaluation. For limitation, cite a limitation
+or tail chunk. Do not infer missing facts or author claims.
+Output only the JSON object required below.
 
 {{format_instructions}}
 

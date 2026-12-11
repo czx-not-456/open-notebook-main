@@ -17,6 +17,7 @@ from langchain_core.runnables import RunnableConfig
 from open_notebook.exceptions import ExternalServiceError
 from open_notebook.graphs.ask import (
     ASK_MAX_TOKENS,
+    EvidenceField,
     Search,
     Strategy,
     ThreadState,
@@ -25,12 +26,40 @@ from open_notebook.graphs.ask import (
     provide_answer,
     source_evidence,
     trigger_queries,
+    verify_field,
     write_comparison,
     write_final_answer,
     write_survey,
 )
 
 EMPTY_CONFIG = cast(RunnableConfig, {"configurable": {}})
+
+
+def _field(value: str, source_id: str, quote: str = "", verified: bool = False) -> dict:
+    return {
+        "value": value,
+        "evidence": [quote] if quote else [],
+        "source_id": source_id,
+        "chunk_id": f"{source_id}#full_text" if quote else "",
+        "verified": verified,
+    }
+
+
+def _extraction(source_id: str, method: str = "", quote: str = "") -> dict:
+    missing = _field("未在文献中报告", source_id)
+    return {
+        name: (
+            _field(method, source_id, quote) if name == "method" and method else missing
+        )
+        for name in (
+            "research_problem",
+            "method",
+            "contribution",
+            "experiment",
+            "result",
+            "limitation",
+        )
+    }
 
 
 def _model_returning(content: str) -> MagicMock:
@@ -251,29 +280,21 @@ class TestLiteratureComparison:
     async def test_each_linked_source_is_analyzed_and_cited(self):
         sources = [
             SimpleNamespace(
-                id="source:first", title="Paper A", full_text="Method A, result A"
+                id="source:first",
+                title="Paper A",
+                full_text="Our method is Method A and the experiment returned result A.",
             ),
             SimpleNamespace(
-                id="source:second", title="Paper B", full_text="Method B, result B"
+                id="source:second",
+                title="Paper B",
+                full_text="Our method is Method B and the experiment returned result B.",
             ),
         ]
         notebook = MagicMock()
         notebook.get_sources = AsyncMock(return_value=sources)
         extracts = [
-            {
-                "research_question": "Q A",
-                "method": "Method A",
-                "innovation": "A",
-                "experiments_and_results": "Result A",
-                "limitations": "未在文献中报告",
-            },
-            {
-                "research_question": "Q B",
-                "method": "Method B",
-                "innovation": "B",
-                "experiments_and_results": "Result B",
-                "limitations": "未在文献中报告",
-            },
+            _extraction("source:first", "Method A", "Our method is Method A"),
+            _extraction("source:second", "Method B", "Our method is Method B"),
         ]
         model = MagicMock()
         model.ainvoke = AsyncMock(
@@ -304,6 +325,8 @@ class TestLiteratureComparison:
             "source:first",
             "source:second",
         ]
+        assert result["comparison"][0]["method"]["verified"]
+        assert result["comparison"][0]["method"]["chunk_id"] == "source:first#full_text"
 
         final = await write_comparison(
             cast(
@@ -316,7 +339,7 @@ class TestLiteratureComparison:
         assert "| 文献 |" in answer
         assert "Method A [source:first]" in answer
         assert "Method B [source:second]" in answer
-        assert "未在文献中报告 [source:first]" in answer
+        assert "未在文献中报告" in answer
 
     @pytest.mark.asyncio
     async def test_model_supplied_citation_cannot_create_a_new_reference(self):
@@ -324,11 +347,10 @@ class TestLiteratureComparison:
             "id": "source:first",
             "title": "Paper A",
             "truncated": False,
-            "research_question": "Q",
-            "method": "M [source:invented]",
-            "innovation": "I",
-            "experiments_and_results": "R",
-            "limitations": "L",
+            **_extraction("source:first"),
+            "method": _field(
+                "M [source:invented]", "source:first", "Our method is Method A", True
+            ),
         }
         final = await write_comparison(
             cast(ThreadState, {"question": "Compare", "comparison": [item]}),
@@ -368,11 +390,24 @@ async def test_survey_uses_source_evidence_and_marks_inference():
             "id": f"source:{label}",
             "title": label,
             "truncated": False,
-            "research_question": f"Question {label}",
-            "method": f"Method {label}",
-            "innovation": "未在文献中报告",
-            "experiments_and_results": f"Result {label}",
-            "limitations": "未在文献中报告",
+            "research_problem": _field(
+                f"Question {label}",
+                f"source:{label}",
+                "The research question is here",
+                True,
+            ),
+            "method": _field(
+                f"Method {label}", f"source:{label}", "Our method is described", True
+            ),
+            "contribution": _field("未在文献中报告", f"source:{label}"),
+            "experiment": _field("未在文献中报告", f"source:{label}"),
+            "result": _field(
+                f"Result {label}",
+                f"source:{label}",
+                "The measured result is here",
+                True,
+            ),
+            "limitation": _field("未在文献中报告", f"source:{label}"),
         }
         for label in ("a", "b")
     ]
@@ -402,14 +437,21 @@ async def test_comparison_rejects_unsupported_experimental_number():
     ]
     notebook = MagicMock()
     notebook.get_sources = AsyncMock(return_value=sources)
-    fields = {
-        "research_question": "未在文献中报告",
-        "method": "未在文献中报告",
-        "innovation": "未在文献中报告",
-        "experiments_and_results": "Result 999 points",
-        "limitations": "未在文献中报告",
-    }
-    model = _model_returning(json.dumps(fields))
+    fields_a = _extraction("source:a")
+    fields_b = _extraction("source:b")
+    fields_a["result"] = _field(
+        "Result 999 points", "source:a", "Experiment measured 42 points"
+    )
+    fields_b["result"] = _field(
+        "Result 999 points", "source:b", "Experiment measured 55 points"
+    )
+    model = MagicMock()
+    model.ainvoke = AsyncMock(
+        side_effect=[
+            MagicMock(content=json.dumps(fields_a)),
+            MagicMock(content=json.dumps(fields_b)),
+        ]
+    )
     with (
         patch(
             "open_notebook.graphs.ask.Notebook.get",
@@ -426,6 +468,225 @@ async def test_comparison_rejects_unsupported_experimental_number():
             ),
             EMPTY_CONFIG,
         )
-    assert all(
-        p["experiments_and_results"] == "未在文献中报告" for p in result["comparison"]
+    assert all(p["result"]["value"] == "未在文献中报告" for p in result["comparison"])
+
+
+def test_related_work_method_is_not_attributed_to_bonet():
+    chunks = [
+        {
+            "id": "source:bonet#opening",
+            "role": "opening",
+            "content": "We train a generative model on offline trajectories.",
+        },
+        {
+            "id": "source:bonet#tail",
+            "role": "tail",
+            "content": "Other methods make use of gradient ascent to find an optimal solution.",
+        },
+    ]
+    candidate = EvidenceField(
+        value="BONET uses gradient ascent",
+        evidence=["Other methods make use of gradient ascent"],
+        source_id="source:bonet",
+        chunk_id="source:bonet#tail",
     )
+    assert not verify_field(candidate, "source:bonet", chunks, "method")["verified"]
+
+
+def test_ocr_collapsed_other_methods_are_not_attributed_to_bonet():
+    chunks = [
+        {
+            "id": "source_embedding:related",
+            "role": "method",
+            "content": "Othermethodsmakeuseofgradientascenttofindanoptimalsolution.",
+        }
+    ]
+    candidate = EvidenceField(
+        value="BONET uses gradient ascent",
+        evidence=["Othermethodsmakeuseofgradientascenttofindanoptimalsolution."],
+        source_id="source:bonet",
+    )
+    assert not verify_field(candidate, "source:bonet", chunks, "method")["verified"]
+
+
+def test_interleaved_other_column_contribution_is_rejected():
+    chunks = [
+        {
+            "id": "source_embedding:bonet_intro",
+            "role": "opening",
+            "content": "WeproposeBONET,agenward)modelthatapproximatestheblack-boxfunctionusing",
+        }
+    ]
+    candidate = EvidenceField(
+        value="BONET approximates the black-box function",
+        evidence=[chunks[0]["content"]],
+        source_id="source:bonet",
+    )
+    assert not verify_field(candidate, "source:bonet", chunks, "contribution")[
+        "verified"
+    ]
+
+
+def test_positive_experimental_result_is_not_a_limitation():
+    chunks = [
+        {
+            "id": "source_embedding:coms",
+            "role": "limitation",
+            "content": "COMs are resilient to reduced evaluation budgets.",
+        }
+    ]
+    candidate = EvidenceField(
+        value="COMs are resilient to reduced evaluation budgets",
+        evidence=[chunks[0]["content"]],
+        source_id="source:coms",
+    )
+    assert not verify_field(candidate, "source:coms", chunks, "limitation")["verified"]
+
+
+def test_bonet_mixed_column_evidence_discards_unsupported_method_claim():
+    chunks = [
+        {
+            "id": "source_embedding:bonet_intro",
+            "role": "opening",
+            "content": (
+                "Other methods can perform gradient ascent on the input space. "
+                + "x" * 90
+                + " "
+                "In BONET, We train an autoregressive model on fixed-length "
+                "unfortunately this method does not perform well in practice "
+                "trajectories derived from an offline dataset."
+            ),
+        }
+    ]
+    candidate = EvidenceField(
+        value="BONET uses gradient ascent and an autoregressive model",
+        evidence=[
+            "We train an autoregressive model on fixed-length trajectories "
+            "derived from an offline dataset."
+        ],
+        source_id="source:bonet",
+    )
+    result = verify_field(candidate, "source:bonet", chunks, "method")
+    assert result["verified"]
+    assert result["chunk_id"] == "source_embedding:bonet_intro"
+    assert "gradient ascent" not in result["value"]
+
+
+def test_candidate_cannot_claim_a_different_source():
+    chunks = [
+        {
+            "id": "source_embedding:a",
+            "role": "opening",
+            "content": "Our own paper proposes a conservative model.",
+        }
+    ]
+    candidate = EvidenceField(
+        value="Conservative model",
+        evidence=["Our own paper proposes a conservative model."],
+        source_id="source:invented",
+        chunk_id="source_embedding:a",
+    )
+    assert not verify_field(candidate, "source:a", chunks, "method")["verified"]
+
+
+def test_bare_source_record_key_is_bound_to_canonical_source_id():
+    chunks = [
+        {
+            "id": "source_embedding:a",
+            "role": "method",
+            "content": "Our method trains a conservative objective model.",
+        }
+    ]
+    candidate = EvidenceField(
+        value="Conservative objective model",
+        evidence=["Our method trains a conservative objective model."],
+        source_id="a",
+    )
+    result = verify_field(candidate, "source:a", chunks, "method")
+    assert result["verified"]
+    assert result["source_id"] == "source:a"
+    assert result["chunk_id"] == "source_embedding:a"
+
+
+def test_coms_experiment_with_own_chunk_quote_is_verified():
+    chunks = [
+        {
+            "id": "source_embedding:coms_exp",
+            "role": "experiment",
+            "content": "We evaluate COMs on four continuous design benchmarks.",
+        }
+    ]
+    candidate = EvidenceField(
+        value="COMs evaluates four continuous design benchmarks",
+        evidence=["We evaluate COMs on four continuous design benchmarks."],
+        source_id="source:coms",
+        chunk_id="source_embedding:coms_exp",
+    )
+    result = verify_field(candidate, "source:coms", chunks, "experiment")
+    assert result["verified"] and result["chunk_id"] == "source_embedding:coms_exp"
+
+
+def test_later_valid_experiment_quote_can_be_verified():
+    chunks = [
+        {
+            "id": "source_embedding:coms_exp",
+            "role": "experiment",
+            "content": "We evaluate COMs on four continuous design benchmarks.",
+        }
+    ]
+    candidate = EvidenceField(
+        value="COMs evaluates four continuous design benchmarks",
+        evidence=[
+            "A model invented an unrelated experiment",
+            "We evaluate COMs on four continuous design benchmarks.",
+        ],
+        source_id="source:coms",
+    )
+    result = verify_field(candidate, "source:coms", chunks, "experiment")
+    assert result["verified"]
+    assert result["evidence"] == [
+        "We evaluate COMs on four continuous design benchmarks."
+    ]
+
+
+def test_interleaved_pdf_columns_keep_exact_experiment_anchors():
+    chunks = [
+        {
+            "id": "source_embedding:coms",
+            "role": "method",
+            "content": "To evaluate COMs for offline optimization, unrelated column text "
+            "we first perform a comparative evaluation of COMs on four tasks.",
+        }
+    ]
+    candidate = EvidenceField(
+        value="COMs evaluated four tasks",
+        evidence=[
+            "To evaluate COMs for offline optimization, we first perform "
+            "a comparative evaluation of COMs on four tasks."
+        ],
+        source_id="source:coms",
+        chunk_id="coms",
+    )
+    result = verify_field(candidate, "source:coms", chunks, "experiment")
+    assert result["verified"]
+    assert result["chunk_id"] == "source_embedding:coms"
+    assert "unrelated column text" not in result["value"]
+
+
+@pytest.mark.asyncio
+async def test_unverified_candidate_never_reaches_compare_or_survey():
+    paper = {
+        "id": "source:a",
+        "title": "Paper A",
+        "truncated": False,
+        **_extraction("source:a"),
+    }
+    paper["method"] = _field("fabricated gradient ascent claim", "source:a")
+    state = cast(ThreadState, {"comparison": [paper], "topic": "Test"})
+    comparison = await write_comparison(state, EMPTY_CONFIG)
+    survey = await write_survey(state, EMPTY_CONFIG)
+    assert "fabricated gradient ascent claim" not in comparison["final_answer"]
+    assert "fabricated gradient ascent claim" not in survey["final_answer"]
+    assert "未在文献中报告" in survey["final_answer"]
+    assert "综合分析" in comparison["final_answer"]
+    assert "综合分析" in survey["final_answer"]

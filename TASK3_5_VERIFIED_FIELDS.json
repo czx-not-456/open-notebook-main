@@ -1,0 +1,130 @@
+[
+  {
+    "id": "source:9gw6dg3rn73d7eay81ky",
+    "title": "R12_BONET_Generative Pretraining for Black-Box Optimization",
+    "truncated": true,
+    "extraction_failed": false,
+    "research_problem": {
+      "value": "Many problems in science and engineering inthebudgetforonlinefunctionevaluation",
+      "evidence": [
+        "Many problems in science and engineering inthebudgetforonlinefunctionevaluation"
+      ],
+      "source_id": "source:9gw6dg3rn73d7eay81ky",
+      "chunk_id": "source_embedding:2hdkb83h0v9qy38m8xy2",
+      "verified": true
+    },
+    "method": {
+      "value": "wetrainanautoregressivem … toriesderivedfromanoffli",
+      "evidence": [
+        "wetrainanautoregressivem",
+        "toriesderivedfromanoffli"
+      ],
+      "source_id": "source:9gw6dg3rn73d7eay81ky",
+      "chunk_id": "source_embedding:2hdkb83h0v9qy38m8xy2",
+      "verified": true
+    },
+    "contribution": {
+      "value": "未在文献中报告",
+      "evidence": [],
+      "source_id": "source:9gw6dg3rn73d7eay81ky",
+      "chunk_id": "",
+      "verified": false
+    },
+    "experiment": {
+      "value": "WealsorunanexperimenttocompareBONETwithanactiveBBOmethod",
+      "evidence": [
+        "WealsorunanexperimenttocompareBONETwithanactiveBBOmethod"
+      ],
+      "source_id": "source:9gw6dg3rn73d7eay81ky",
+      "chunk_id": "source_embedding:qh1ksrpll2g8bgtucvq9",
+      "verified": true
+    },
+    "result": {
+      "value": "Figure11showsthatstrategy1\nclearlyoutperformsstrategy2",
+      "evidence": [
+        "Figure11showsthatstrategy1\nclearlyoutperformsstrategy2"
+      ],
+      "source_id": "source:9gw6dg3rn73d7eay81ky",
+      "chunk_id": "source_embedding:r8oo3pi1wdp1vq7sg93c",
+      "verified": true
+    },
+    "limitation": {
+      "value": "未在文献中报告",
+      "evidence": [],
+      "source_id": "source:9gw6dg3rn73d7eay81ky",
+      "chunk_id": "",
+      "verified": false
+    }
+  },
+  {
+    "id": "source:p3xjwzxfeafhn0b8va5x",
+    "title": "R07_COMs_Conservative Objective Models for Effective Offline Model-Based Optimization",
+    "truncated": true,
+    "extraction_failed": false,
+    "research_problem": {
+      "value": "Inthispaper,weaimtosolve … data-drivenmodelbasedopt … imization(MBO)problems,w … oalistofindadesigninputt … jectivefunctionprovideda … ccesstoonly\nastaticdatase … tofinputsandtheircorresp",
+      "evidence": [
+        "Inthispaper,weaimtosolve",
+        "data-drivenmodelbasedopt",
+        "imization(MBO)problems,w",
+        "oalistofindadesigninputt",
+        "jectivefunctionprovideda",
+        "ccesstoonly\nastaticdatase",
+        "tofinputsandtheircorresp"
+      ],
+      "source_id": "source:p3xjwzxfeafhn0b8va5x",
+      "chunk_id": "source_embedding:lkd0ph450wudcq7wcelg",
+      "verified": true
+    },
+    "method": {
+      "value": "he objective function by tra … ining a neural net with super … ressiononthetrainingdata … augmentedtwoadditionallo",
+      "evidence": [
+        "he objective function by tra",
+        "ining a neural net with super",
+        "ressiononthetrainingdata",
+        "augmentedtwoadditionallo"
+      ],
+      "source_id": "source:p3xjwzxfeafhn0b8va5x",
+      "chunk_id": "source_embedding:lkd0ph450wudcq7wcelg",
+      "verified": true
+    },
+    "contribution": {
+      "value": "未在文献中报告",
+      "evidence": [],
+      "source_id": "source:p3xjwzxfeafhn0b8va5x",
+      "chunk_id": "",
+      "verified": false
+    },
+    "experiment": {
+      "value": "ToevaluatetheefficacyofC … OMsforofflinemodel-based … optimization, we first perf … orm a comparative evaluatio … nfourcontinuousofflineMB … blemsinphysicalsciences, … obotics, proposed in the des",
+      "evidence": [
+        "ToevaluatetheefficacyofC",
+        "OMsforofflinemodel-based",
+        "optimization, we first perf",
+        "orm a comparative evaluatio",
+        "nfourcontinuousofflineMB",
+        "blemsinphysicalsciences,",
+        "obotics, proposed in the des"
+      ],
+      "source_id": "source:p3xjwzxfeafhn0b8va5x",
+      "chunk_id": "source_embedding:13auzvncbo1vdqnixgz0",
+      "verified": true
+    },
+    "result": {
+      "value": "TheresultsdemonstratethatincreasingβresultsinimprovedstabilityofCOMs,and\nuniversally,β =0.9resultsinconsistenthighperformance.",
+      "evidence": [
+        "TheresultsdemonstratethatincreasingβresultsinimprovedstabilityofCOMs,and\nuniversally,β =0.9resultsinconsistenthighperformance."
+      ],
+      "source_id": "source:p3xjwzxfeafhn0b8va5x",
+      "chunk_id": "source_embedding:cxp9yqxgcse2n0tt264k",
+      "verified": true
+    },
+    "limitation": {
+      "value": "未在文献中报告",
+      "evidence": [],
+      "source_id": "source:p3xjwzxfeafhn0b8va5x",
+      "chunk_id": "",
+      "verified": false
+    }
+  }
+]

@@ -70,12 +70,21 @@ class ThreadState(TypedDict):
     comparison: list
 
 
+class EvidenceField(BaseModel):
+    value: str = "未在文献中报告"
+    evidence: List[str] = Field(default_factory=list)
+    source_id: str = ""
+    chunk_id: str = ""
+    verified: bool = False
+
+
 class SourceComparison(BaseModel):
-    research_question: str
-    method: str
-    innovation: str
-    experiments_and_results: str
-    limitations: str
+    research_problem: EvidenceField
+    method: EvidenceField
+    contribution: EvidenceField
+    experiment: EvidenceField
+    result: EvidenceField
+    limitation: EvidenceField
 
 
 COMPARISON_SOURCE_LIMIT = 6
@@ -88,42 +97,230 @@ ASPECT_TERMS = (
     ("results", "performance", "ablation", "comparison"),
     ("limitation", "discussion", "future work", "conclusion"),
 )
+FIELD_ROLES = {
+    "research_problem": {"opening", "problem"},
+    "method": {"opening", "method"},
+    "contribution": {"opening", "method"},
+    "experiment": {"method", "experiment", "result"},
+    "result": {"method", "experiment", "result"},
+    "limitation": {"limitation", "tail"},
+}
+NEGATIVE_ATTRIBUTION_TERMS = (
+    "othermethod",
+    "priorwork",
+    "relatedwork",
+    "baseline",
+    "incontrastto",
+    "unlikeour",
+)
 
 
-async def source_evidence(source_id: str, full_text: str) -> tuple[str, bool]:
-    """Select source-owned chunks across paper sections within the model budget."""
+def _render_chunks(chunks: list[dict]) -> str:
+    return "\n\n[EXCERPT]\n".join(
+        f"[CHUNK {chunk['id']} | {chunk['role']}]\n{chunk['content']}"
+        for chunk in chunks
+    )
+
+
+async def source_evidence_chunks(
+    source_id: str, full_text: str
+) -> tuple[list[dict], bool]:
+    """Select source-owned chunks with stable IDs and field-specific roles."""
     if len(full_text) <= COMPARISON_TEXT_LIMIT:
-        return full_text, False
+        return [
+            {"id": f"{source_id}#full_text", "role": "full_text", "content": full_text}
+        ], False
     records = await repo_query(
-        "SELECT content, order FROM source_embedding WHERE source = $source ORDER BY order",
+        "SELECT id, content, order FROM source_embedding WHERE source = $source ORDER BY order",
         {"source": ensure_record_id(source_id)},
     )
-    chunks = [row["content"] for row in records or [] if row.get("content")]
+    chunks = [
+        {
+            "id": str(row.get("id") or f"{source_id}#chunk-{index}"),
+            "content": row["content"],
+        }
+        for index, row in enumerate(records or [])
+        if row.get("content")
+    ]
     if not chunks:
-        chunks = chunk_text(full_text)
-    selected = [full_text[:1500]]
-    seen = {selected[0]}
-    budget = COMPARISON_TEXT_LIMIT - len(selected[0])
+        chunks = [
+            {"id": f"{source_id}#chunk-{index}", "content": content}
+            for index, content in enumerate(chunk_text(full_text))
+        ]
+    if chunks and re.sub(r"\s+", "", chunks[0]["content"][:200].lower()) == re.sub(
+        r"\s+", "", full_text[:200].lower()
+    ):
+        opening = {**chunks[0], "role": "opening"}
+    else:
+        opening = {
+            "id": f"{source_id}#opening",
+            "role": "opening",
+            "content": full_text[:1500],
+        }
+    selected = [opening]
+    seen = {selected[0]["content"]}
+    seen_ids = {selected[0]["id"]}
+    budget = COMPARISON_TEXT_LIMIT - len(selected[0]["content"])
     for aspect_index, terms in enumerate(ASPECT_TERMS):
+        if budget <= 0:
+            break
         ranked = sorted(
             enumerate(chunks),
             key=lambda pair: (
-                -sum(pair[1].lower().count(term) for term in terms),
+                -sum(
+                    re.sub(r"\s+", "", pair[1]["content"].lower()).count(
+                        re.sub(r"\s+", "", term)
+                    )
+                    for term in terms
+                ),
                 pair[0] if aspect_index < 2 else -pair[0],
             ),
         )
         for _, chunk in ranked:
-            if not any(term in chunk.lower() for term in terms):
-                break
-            if chunk not in seen and len(chunk) <= budget:
-                selected.append(chunk)
-                seen.add(chunk)
-                budget -= len(chunk)
+            if chunk["id"] in seen_ids:
+                continue
+            content = chunk["content"]
+            normalized = re.sub(r"\s+", "", content.lower())
+            if not any(re.sub(r"\s+", "", term) in normalized for term in terms):
+                continue
+            excerpt = content[: min(950, budget)]
+            if excerpt and excerpt not in seen:
+                selected.append(
+                    {
+                        **chunk,
+                        "content": excerpt,
+                        "role": (
+                            "problem",
+                            "method",
+                            "experiment",
+                            "result",
+                            "limitation",
+                        )[aspect_index],
+                    }
+                )
+                seen.add(excerpt)
+                seen_ids.add(chunk["id"])
+                budget -= len(excerpt)
                 break
     tail = full_text[-min(1000, budget) :] if budget > 0 else ""
     if tail and tail not in seen:
-        selected.append(tail)
-    return "\n\n[EXCERPT]\n".join(selected), True
+        selected.append({"id": f"{source_id}#tail", "role": "tail", "content": tail})
+    return selected, True
+
+
+async def source_evidence(source_id: str, full_text: str) -> tuple[str, bool]:
+    chunks, truncated = await source_evidence_chunks(source_id, full_text)
+    return _render_chunks(chunks), truncated
+
+
+def verify_field(
+    field: EvidenceField, source_id: str, chunks: list[dict], name: str
+) -> dict:
+    """Bind a claim to one source-owned quote and reject ambiguous attribution."""
+    missing = EvidenceField(source_id=source_id).model_dump()
+    if not field.value.strip() or field.value == "未在文献中报告":
+        return missing
+    if (
+        field.source_id not in {source_id, source_id.removeprefix("source:")}
+        or not field.evidence
+    ):
+        return missing
+    if len(field.evidence) > 1:
+        for quote_candidate in field.evidence:
+            result = verify_field(
+                field.model_copy(update={"evidence": [quote_candidate]}),
+                source_id,
+                chunks,
+                name,
+            )
+            if result["verified"]:
+                return result
+        return missing
+    quote = field.evidence[0].split("...")[0].split("…")[0].strip()
+    quote = re.split(r"(?<=[a-z])\.\s*(?=[A-Z])", quote, maxsplit=1)[0]
+    if len(quote) < 16 or quote.count(")") > quote.count("("):
+        return missing
+    if name == "limitation" and not any(
+        marker in re.sub(r"\s+", "", quote.lower())
+        for marker in (
+            "limitation",
+            "assum",
+            "cannot",
+            "challeng",
+            "futurework",
+            "depend",
+            "require",
+            "fail",
+            "sensitive",
+            "notperform",
+        )
+    ):
+        return missing
+
+    def normalize_with_positions(text: str) -> tuple[str, list[int]]:
+        positions = [index for index, char in enumerate(text) if not char.isspace()]
+        return "".join(text[index].lower() for index in positions), positions
+
+    needle, _ = normalize_with_positions(quote)
+    match = None
+    for chunk in chunks:
+        if chunk["role"] not in FIELD_ROLES[name] and chunk["role"] != "full_text":
+            continue
+        haystack, positions = normalize_with_positions(chunk["content"])
+        offset = haystack.find(needle)
+        if offset >= 0:
+            match = (
+                chunk,
+                [(positions[offset], positions[offset + len(needle) - 1] + 1)],
+            )
+            break
+        # Two-column OCR can interleave unrelated text inside a sentence.
+        # Require two ordered exact anchors before accepting such a quote.
+        anchors = [
+            needle[index : index + 24] for index in range(0, len(needle) - 23, 8)
+        ]
+        found = []
+        next_offset = 0
+        for anchor in anchors:
+            at = haystack.find(anchor, next_offset)
+            if at >= 0:
+                found.append((positions[at], positions[at + len(anchor) - 1] + 1))
+                next_offset = at + len(anchor)
+        if len(found) >= 2:
+            match = (chunk, found)
+            break
+    if match is None:
+        return missing
+    chunk, spans = match
+    own_experiment = name in {"experiment", "result"} and re.sub(
+        r"\s+", "", quote.lower()
+    ).startswith(("we", "our"))
+    if any(
+        any(
+            marker
+            in re.sub(
+                r"\s+", "", chunk["content"][max(0, start - 80) : end + 20].lower()
+            )
+            for marker in NEGATIVE_ATTRIBUTION_TERMS
+            if marker != "baseline" or not own_experiment
+        )
+        for start, end in spans
+    ):
+        return missing
+    snippets = [chunk["content"][start:end].strip() for start, end in spans]
+    actual = " … ".join(snippets)
+    if any(
+        number not in set(NUMBER_PATTERN.findall(actual))
+        for number in NUMBER_PATTERN.findall(field.value)
+    ):
+        return missing
+    return EvidenceField(
+        value=actual,
+        evidence=snippets,
+        source_id=source_id,
+        chunk_id=chunk["id"],
+        verified=True,
+    ).model_dump()
 
 
 async def compare_sources(state: ThreadState, config: RunnableConfig) -> dict:
@@ -146,10 +343,11 @@ async def compare_sources(state: ThreadState, config: RunnableConfig) -> dict:
         for source in sources:
             source_id = str(source.id)
             text = source.full_text or ""
-            evidence, truncated = await source_evidence(source_id, text)
+            chunks, truncated = await source_evidence_chunks(source_id, text)
+            evidence = _render_chunks(chunks)
             extraction_failed = False
             if text.strip():
-                details = None
+                candidates = None
                 parts = evidence.split("\n\n[EXCERPT]\n")
                 compact = "\n\n[EXCERPT]\n".join(
                     part[:750] if index == 0 else part[:450]
@@ -172,6 +370,7 @@ async def compare_sources(state: ThreadState, config: RunnableConfig) -> dict:
                         config.get("configurable", {}).get("answer_model"),
                         "tools",
                         max_tokens=ASK_MAX_TOKENS,
+                        temperature=0,
                         structured=dict(type="json"),
                     )
                     response = await model.ainvoke(prompt)
@@ -179,26 +378,27 @@ async def compare_sources(state: ThreadState, config: RunnableConfig) -> dict:
                         extract_text_content(response.content)
                     )
                     try:
-                        details = parser.parse(content).model_dump()
+                        candidates = parser.parse(content)
                         break
                     except OutputParserException:
                         continue
-                if details is None:
+                if candidates is None:
                     extraction_failed = True
                     details = {
-                        field: "未在文献中报告"
-                        for field in SourceComparison.model_fields
+                        name: EvidenceField(source_id=source_id).model_dump()
+                        for name in SourceComparison.model_fields
                     }
-                supported_numbers = set(NUMBER_PATTERN.findall(attempt_evidence))
-                for field, value in details.items():
-                    if any(
-                        number not in supported_numbers
-                        for number in NUMBER_PATTERN.findall(value)
-                    ):
-                        details[field] = "未在文献中报告"
+                else:
+                    details = {
+                        name: verify_field(
+                            getattr(candidates, name), source_id, chunks, name
+                        )
+                        for name in SourceComparison.model_fields
+                    }
             else:
                 details = {
-                    field: "未在文献中报告" for field in SourceComparison.model_fields
+                    name: EvidenceField(source_id=source_id).model_dump()
+                    for name in SourceComparison.model_fields
                 }
             comparisons.append(
                 {
@@ -213,8 +413,9 @@ async def compare_sources(state: ThreadState, config: RunnableConfig) -> dict:
             "comparison": comparisons,
             "answers": [
                 f"{item['title']} [{item['id']}]: "
-                f"{item['research_question']}; {item['method']}; {item['innovation']}; "
-                f"{item['experiments_and_results']}; {item['limitations']}"
+                f"{item['research_problem']['value']}; {item['method']['value']}; "
+                f"{item['contribution']['value']}; {item['experiment']['value']}; "
+                f"{item['result']['value']}; {item['limitation']['value']}"
                 for item in comparisons
             ],
         }
@@ -225,26 +426,50 @@ async def compare_sources(state: ThreadState, config: RunnableConfig) -> dict:
         raise error_class(user_message) from e
 
 
-def _table_cell(value: str, source_id: str) -> str:
-    text = (value or "").strip() or "未在文献中报告"
+def _table_cell(field: dict, source_id: str) -> str:
+    if not field.get("verified") or field.get("source_id") != source_id:
+        return "未在文献中报告"
+    text = (field.get("value") or "").strip() or "未在文献中报告"
     text = text.replace("[source:", "［source:").replace("[note:", "［note:")
-    return f"{text.replace('|', '｜').replace(chr(10), ' ')} [{source_id}]"
+    chunk_id = str(field.get("chunk_id") or "").replace("|", "｜")
+    return f"{text.replace('|', '｜').replace(chr(10), ' ')} [{source_id}] (chunk: {chunk_id})"
+
+
+def _evidence_lines(comparisons: list[dict]) -> str:
+    lines = []
+    for item in comparisons:
+        for name in SourceComparison.model_fields:
+            field = item[name]
+            if field.get("verified"):
+                quote = (
+                    " … ".join(field["evidence"])
+                    .replace("\n", " ")
+                    .replace("|", "｜")
+                    .replace("[source:", "［source:")
+                    .replace("[note:", "［note:")
+                )
+                lines.append(
+                    f"- {item['title']} / {name}: “{quote}” "
+                    f"[{item['id']}] (chunk: {field['chunk_id']})"
+                )
+    return "\n".join(lines) if lines else "未找到通过核验的逐字段证据。"
 
 
 async def write_comparison(state: ThreadState, config: RunnableConfig) -> dict:
     comparisons = state["comparison"]
     rows = [
-        "| 文献 | 研究问题 | 核心方法 | 创新点 | 实验设计与结果 | 局限性 |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| 文献 | 研究问题 | 核心方法 | 主要贡献 | 实验 | 结果 | 局限性 |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
     for item in comparisons:
         source_id = item["id"]
         columns = [
-            item["research_question"],
+            item["research_problem"],
             item["method"],
-            item["innovation"],
-            item["experiments_and_results"],
-            item["limitations"],
+            item["contribution"],
+            item["experiment"],
+            item["result"],
+            item["limitation"],
         ]
         cells = [_table_cell(value, source_id) for value in columns]
         title = str(item["title"]).replace("|", "｜")
@@ -277,26 +502,28 @@ async def write_comparison(state: ThreadState, config: RunnableConfig) -> dict:
         "",
         "创新点（原文提取）：",
         "",
-        bullets("innovation"),
+        bullets("contribution"),
         "",
         "局限性（原文提取）：",
         "",
-        bullets("limitations"),
+        bullets("limitation"),
         "",
         "## 综合研究结论",
         "",
         "以下是各文献报告的结果，不将不同实验直接合并为统一效果：",
         "",
-        bullets("experiments_and_results"),
+        bullets("experiment"),
+        "",
+        bullets("result"),
         "",
         "## 当前研究空白与未来方向",
         "",
-        "可能的研究空白仅从上述局限性推导，属于后续研究建议，不能视为论文已经验证的结论。"
+        "综合分析：可能的研究空白仅从上述局限性推导，属于后续研究建议，不能视为论文已经验证的结论。"
         "可优先设计针对各项局限性的补充实验，并核对原文证据。",
         "",
         "## 原文证据与引用来源",
         "",
-        "\n".join(f"- {item['title']} [{item['id']}]" for item in comparisons),
+        _evidence_lines(comparisons),
     ]
     if any(item["truncated"] for item in comparisons):
         lines.extend(
@@ -341,7 +568,7 @@ async def write_survey(state: ThreadState, config: RunnableConfig) -> dict:
         "",
         "## 1. 研究背景与问题",
         "",
-        lines_for("research_question"),
+        lines_for("research_problem"),
         "",
         "## 2. 代表性研究",
         "",
@@ -349,7 +576,7 @@ async def write_survey(state: ThreadState, config: RunnableConfig) -> dict:
         "",
         "主要贡献：",
         "",
-        lines_for("innovation"),
+        lines_for("contribution"),
         "",
         "## 3. 方法分类与比较",
         "",
@@ -371,9 +598,9 @@ async def write_survey(state: ThreadState, config: RunnableConfig) -> dict:
         "",
         "### 文献明确指出的局限",
         "",
-        lines_for("limitations"),
+        lines_for("limitation"),
         "",
-        "### 系统综合归纳",
+        "### 系统综合归纳（综合分析）",
         "",
         "不同研究的实验设置不可直接合并比较；需进一步核对原文的任务与评价指标。",
         "",
@@ -387,7 +614,7 @@ async def write_survey(state: ThreadState, config: RunnableConfig) -> dict:
         "",
         "研究问题：",
         "",
-        lines_for("research_question"),
+        lines_for("research_problem"),
         "",
         "主要技术路线：",
         "",
@@ -395,11 +622,17 @@ async def write_survey(state: ThreadState, config: RunnableConfig) -> dict:
         "",
         "实验与结果：",
         "",
-        lines_for("experiments_and_results"),
+        lines_for("experiment"),
+        "",
+        lines_for("result"),
         "",
         "尚待解决的问题：",
         "",
-        lines_for("limitations"),
+        lines_for("limitation"),
+        "",
+        "## 原文证据与引用来源",
+        "",
+        _evidence_lines(papers),
     ]
     if any(p["truncated"] for p in papers):
         report.extend(
