@@ -83,8 +83,11 @@ class SearchResponse(BaseModel):
 
 class AskRequest(NotebookScopeMixin):
     question: str = Field(..., description="Question to ask the knowledge base")
-    mode: Literal["ask", "compare"] = Field(
-        "ask", description="Ask or compare every source in one notebook"
+    mode: Literal["ask", "compare", "survey"] = Field(
+        "ask", description="Ask, compare, or survey sources in one notebook"
+    )
+    topic: Optional[str] = Field(
+        None, description="Optional research topic for survey mode"
     )
     strategy_model: str = Field(..., description="Model ID for query strategy")
     answer_model: str = Field(..., description="Model ID for individual answers")

@@ -494,6 +494,8 @@ export const enUS = {
   },
   searchPage: {
     comparePapers: "Compare notebook papers",
+    surveyPapers: "Research survey report",
+    surveyHint: "Select one notebook with 2 to 6 sources. The text box is an optional research topic.",
     compareHint: "Analyze 2 to 6 sources from one notebook, using their parsed text as evidence.",
     selectOneNotebook: "Select one notebook.",
     askAndSearch: "Ask and Search",

@@ -496,6 +496,8 @@ export const zhCN = {
   },
   searchPage: {
     comparePapers: "对比 Notebook 文献",
+    surveyPapers: "科研调研报告",
+    surveyHint: "选择含 2 至 6 篇文献的 Notebook；输入框可选填研究主题。",
     compareHint: "逐篇分析所选 Notebook 中的 2 至 6 篇文献；仅从已解析正文提取证据。",
     selectOneNotebook: "请选择一个 Notebook。",
     askAndSearch: "提问与搜索",

@@ -67,6 +67,23 @@ describe('useAsk under React StrictMode', () => {
     expect(result.current.finalAnswer).toContain('| Paper |')
   })
 
+  it('sends survey mode with an optional topic to the same Ask stream', async () => {
+    vi.mocked(searchApi.askKnowledgeBase).mockResolvedValue(
+      sseStream([{ type: 'final_answer', content: '# Survey' }, { type: 'complete', final_answer: '# Survey' }]) as any
+    )
+    const { result } = renderHook(() => useAsk(), { wrapper: StrictMode })
+    await act(async () => {
+      await result.current.sendAsk('survey', MODELS, {
+        notebookIds: ['notebook:research'], mode: 'survey', topic: 'Offline optimization'
+      })
+    })
+    expect(searchApi.askKnowledgeBase).toHaveBeenCalledWith(
+      expect.objectContaining({ mode: 'survey', topic: 'Offline optimization', notebook_ids: ['notebook:research'] }),
+      expect.any(AbortSignal)
+    )
+    expect(result.current.finalAnswer).toBe('# Survey')
+  })
+
   it('clears the loading state and exposes the answer when the stream completes', async () => {
     vi.mocked(searchApi.askKnowledgeBase).mockResolvedValue(
       sseStream([

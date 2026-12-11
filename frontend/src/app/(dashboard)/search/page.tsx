@@ -49,7 +49,7 @@ export default function SearchPage() {
 
   // Ask state
   const [askQuestion, setAskQuestion] = useState(urlMode === 'ask' ? urlQuery : '')
-  const [comparePapers, setComparePapers] = useState(false)
+  const [analysisMode, setAnalysisMode] = useState<'ask' | 'compare' | 'survey'>('ask')
 
   // Advanced models dialog
   const [showAdvancedModels, setShowAdvancedModels] = useState(false)
@@ -111,8 +111,8 @@ export default function SearchPage() {
   }
 
   const handleAsk = useCallback(() => {
-    if (!askQuestion.trim() || !defaultAskModel) return
-    if (comparePapers && scopeNotebookIds.length !== 1) return
+    if ((!askQuestion.trim() && analysisMode !== 'survey') || !defaultAskModel) return
+    if (analysisMode !== 'ask' && scopeNotebookIds.length !== 1) return
 
     const models = customModels || {
       strategy: defaultAskModel,
@@ -120,11 +120,12 @@ export default function SearchPage() {
       finalAnswer: defaultAskModel
     }
 
-    ask.sendAsk(askQuestion, models, {
+    ask.sendAsk(analysisMode === 'survey' ? '生成科研调研报告' : askQuestion, models, {
       notebookIds: scopeNotebookIds,
-      ...(comparePapers ? { mode: 'compare' } : {})
+      ...(analysisMode !== 'ask' ? { mode: analysisMode } : {}),
+      ...(analysisMode === 'survey' && askQuestion.trim() ? { topic: askQuestion.trim() } : {})
     })
-  }, [askQuestion, defaultAskModel, customModels, scopeNotebookIds, comparePapers, ask])
+  }, [askQuestion, defaultAskModel, customModels, scopeNotebookIds, analysisMode, ask])
 
   // Auto-trigger search/ask when arriving with URL params
   useEffect(() => {
@@ -210,11 +211,11 @@ export default function SearchPage() {
                     onKeyDown={(e) => {
                       // Submit on Cmd/Ctrl+Enter
                       if (
-                        (hasEmbeddingModel || comparePapers) &&
+                        (hasEmbeddingModel || analysisMode !== 'ask') &&
                         (e.metaKey || e.ctrlKey) &&
                         e.key === 'Enter' &&
                         !ask.isStreaming &&
-                        askQuestion.trim()
+                        (askQuestion.trim() || analysisMode === 'survey')
                       ) {
                         e.preventDefault()
                         handleAsk()
@@ -224,7 +225,7 @@ export default function SearchPage() {
                     rows={3}
                     aria-label={t('common.accessibility.enterQuestion')}
                   />
-                  {(hasEmbeddingModel || comparePapers) && (
+                  {(hasEmbeddingModel || analysisMode !== 'ask') && (
                     <p className="text-xs text-muted-foreground">{t('searchPage.pressToSubmit')}</p>
                   )}
                 </div>
@@ -235,24 +236,23 @@ export default function SearchPage() {
                   onChange={setScopeNotebookIds}
                   disabled={ask.isStreaming}
                 />
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={comparePapers}
-                    onChange={(event) => setComparePapers(event.target.checked)}
-                    disabled={ask.isStreaming}
-                  />
-                  {t('searchPage.comparePapers')}
-                </label>
-                {comparePapers && (
+                <div className="flex flex-wrap gap-2 text-sm">
+                  {(['ask', 'compare', 'survey'] as const).map((mode) => (
+                    <Button key={mode} type="button" size="sm" variant={analysisMode === mode ? 'default' : 'outline'}
+                      disabled={ask.isStreaming} onClick={() => setAnalysisMode(mode)}>
+                      {mode === 'ask' ? t('searchPage.ask') : mode === 'compare' ? t('searchPage.comparePapers') : t('searchPage.surveyPapers')}
+                    </Button>
+                  ))}
+                </div>
+                {analysisMode !== 'ask' && (
                   <p className="text-xs text-muted-foreground">
-                    {t('searchPage.compareHint')}
+                    {analysisMode === 'survey' ? t('searchPage.surveyHint') : t('searchPage.compareHint')}
                     {scopeNotebookIds.length !== 1 && ` ${t('searchPage.selectOneNotebook')}`}
                   </p>
                 )}
 
                 {/* Models Display */}
-                {!hasEmbeddingModel && !comparePapers ? (
+                {!hasEmbeddingModel && analysisMode === 'ask' ? (
                   <div className="flex items-center gap-2 p-3 text-sm text-warn bg-warn-tint rounded-md">
                     <AlertCircle className="h-4 w-4" />
                     <span>{t('searchPage.noEmbeddingModel')}</span>
@@ -291,7 +291,7 @@ export default function SearchPage() {
                     <div className="flex flex-col sm:flex-row gap-2">
                       <Button
                         onClick={handleAsk}
-                        disabled={ask.isStreaming || !askQuestion.trim() || (comparePapers && scopeNotebookIds.length !== 1)}
+                        disabled={ask.isStreaming || (analysisMode !== 'survey' && !askQuestion.trim()) || (analysisMode !== 'ask' && scopeNotebookIds.length !== 1)}
                         className="w-full"
                       >
                         {ask.isStreaming ? (

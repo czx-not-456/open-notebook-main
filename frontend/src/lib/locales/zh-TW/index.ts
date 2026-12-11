@@ -496,6 +496,8 @@ export const zhTW = {
   },
   searchPage: {
     comparePapers: "比較 Notebook 文獻",
+    surveyPapers: "科研調研報告",
+    surveyHint: "選擇含 2 至 6 篇文獻的 Notebook；輸入框可選填研究主題。",
     compareHint: "逐篇分析所選 Notebook 中的 2 至 6 篇文獻；僅從已解析正文提取證據。",
     selectOneNotebook: "請選擇一個 Notebook。",
     askAndSearch: "提問與搜尋",

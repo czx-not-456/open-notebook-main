@@ -1,12 +1,16 @@
 You are extracting facts from exactly one research source for a comparison report.
 Question: {{question}}
 Source: {{title}} [{{source_id}}]
-{% if truncated %}Only the first 16,000 characters are available. Treat anything absent from this excerpt as unreported in the available text.{% endif %}
+{% if truncated %}Selected excerpts from several sections are available. Treat anything absent from these excerpts as unreported in the available text.{% endif %}
 
 Extract these five fields from the source text only: research question, core method,
 innovation, experimental design and results, and limitations. Preserve any numeric
 results exactly. For a field with no explicit evidence, write "未在文献中报告".
 Do not infer missing experiments, dates, authors, claims or limitations.
+PDF extraction may mix columns. Attribute a method or result to this paper only
+when the excerpt clearly states it is this paper's own work; mentions of other
+methods, baselines and related work are not evidence for this paper's method.
+If attribution is ambiguous, use "未在文献中报告".
 Keep each field concise. Output only the JSON object required below.
 
 {{format_instructions}}

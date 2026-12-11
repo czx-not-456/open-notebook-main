@@ -17,7 +17,8 @@ interface AskModels {
 interface AskOptions {
   /** Notebook ids to scope the search to; empty = whole knowledge base. */
   notebookIds?: string[]
-  mode?: 'ask' | 'compare'
+  mode?: 'ask' | 'compare' | 'survey'
+  topic?: string
 }
 
 interface StrategyData {
@@ -140,7 +141,8 @@ export function useAsk() {
     try {
       const response = await searchApi.askKnowledgeBase({
         question,
-        ...(options.mode === 'compare' ? { mode: 'compare' as const } : {}),
+        ...(options.mode && options.mode !== 'ask' ? { mode: options.mode } : {}),
+        ...(options.topic ? { topic: options.topic } : {}),
         strategy_model: models.strategy,
         answer_model: models.answer,
         final_answer_model: models.finalAnswer,

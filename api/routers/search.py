@@ -81,6 +81,7 @@ async def stream_ask_response(
     final_answer_model: Model,
     notebook_ids: List[str],
     mode: str = "ask",
+    topic: str = "",
 ) -> AsyncGenerator[str, None]:
     """Stream the ask response as Server-Sent Events."""
     try:
@@ -89,7 +90,9 @@ async def stream_ask_response(
         # LangGraph accepts a partial state dict at runtime, but its typed
         # overloads require the full state type (langgraph typing limitation).
         async for chunk in ask_graph.astream(  # type: ignore[call-overload]
-            input=dict(question=question, notebook_ids=notebook_ids, mode=mode),
+            input=dict(
+                question=question, notebook_ids=notebook_ids, mode=mode, topic=topic
+            ),
             config=dict(
                 configurable=dict(
                     strategy_model=strategy_model.id,
@@ -117,9 +120,15 @@ async def stream_ask_response(
                     answer_data = {"type": "answer", "content": answer}
                     yield f"data: {json.dumps(answer_data)}\n\n"
 
-            elif "write_final_answer" in chunk or "write_comparison" in chunk:
+            elif (
+                "write_final_answer" in chunk
+                or "write_comparison" in chunk
+                or "write_survey" in chunk
+            ):
                 final_answer = (
-                    chunk.get("write_final_answer") or chunk.get("write_comparison")
+                    chunk.get("write_final_answer")
+                    or chunk.get("write_comparison")
+                    or chunk.get("write_survey")
                 )["final_answer"]
                 final_data = {"type": "final_answer", "content": final_answer}
                 yield f"data: {json.dumps(final_data)}\n\n"
@@ -149,8 +158,10 @@ async def ask_knowledge_base(ask_request: AskRequest):
         # Cheapest check first: a malformed or unknown scope fails before any
         # model lookup or embedding check can mask it.
         notebook_ids = await resolve_notebook_scope(ask_request.scope_notebook_ids)
-        if ask_request.mode == "compare" and len(notebook_ids) != 1:
-            raise InvalidInputError("Comparison requires exactly one notebook")
+        if ask_request.mode in ("compare", "survey") and len(notebook_ids) != 1:
+            raise InvalidInputError(
+                "Comparison and survey require exactly one notebook"
+            )
 
         # Validate models exist
         strategy_model = await Model.get(ask_request.strategy_model)
@@ -189,6 +200,7 @@ async def ask_knowledge_base(ask_request: AskRequest):
                 final_answer_model,
                 notebook_ids,
                 ask_request.mode,
+                ask_request.topic or "",
             ),
             media_type="text/event-stream",
             headers={
@@ -214,8 +226,10 @@ async def ask_knowledge_base_simple(ask_request: AskRequest):
         # Cheapest check first: a malformed or unknown scope fails before any
         # model lookup or embedding check can mask it.
         notebook_ids = await resolve_notebook_scope(ask_request.scope_notebook_ids)
-        if ask_request.mode == "compare" and len(notebook_ids) != 1:
-            raise InvalidInputError("Comparison requires exactly one notebook")
+        if ask_request.mode in ("compare", "survey") and len(notebook_ids) != 1:
+            raise InvalidInputError(
+                "Comparison and survey require exactly one notebook"
+            )
 
         # Validate models exist
         strategy_model = await Model.get(ask_request.strategy_model)
@@ -254,6 +268,7 @@ async def ask_knowledge_base_simple(ask_request: AskRequest):
                 question=ask_request.question,
                 notebook_ids=notebook_ids,
                 mode=ask_request.mode,
+                topic=ask_request.topic or "",
             ),
             config=dict(
                 configurable=dict(
@@ -264,9 +279,15 @@ async def ask_knowledge_base_simple(ask_request: AskRequest):
             ),
             stream_mode="updates",
         ):
-            if "write_final_answer" in chunk or "write_comparison" in chunk:
+            if (
+                "write_final_answer" in chunk
+                or "write_comparison" in chunk
+                or "write_survey" in chunk
+            ):
                 final_answer = (
-                    chunk.get("write_final_answer") or chunk.get("write_comparison")
+                    chunk.get("write_final_answer")
+                    or chunk.get("write_comparison")
+                    or chunk.get("write_survey")
                 )["final_answer"]
 
         if not final_answer:

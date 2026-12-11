@@ -23,9 +23,11 @@ from open_notebook.graphs.ask import (
     call_model_with_messages,
     compare_sources,
     provide_answer,
+    source_evidence,
     trigger_queries,
     write_comparison,
     write_final_answer,
+    write_survey,
 )
 
 EMPTY_CONFIG = cast(RunnableConfig, {"configurable": {}})
@@ -334,3 +336,96 @@ class TestLiteratureComparison:
         )
         assert "[source:invented]" not in final["final_answer"]
         assert "[source:first]" in final["final_answer"]
+
+
+@pytest.mark.asyncio
+async def test_long_source_evidence_reaches_results_and_limitations():
+    full_text = (
+        "Introduction " + "x" * 17000 + "Discussion: limitations in late section"
+    )
+    records = [
+        {"content": "methodology proposed approach", "order": 0},
+        {"content": "evaluation dataset benchmark", "order": 1},
+        {"content": "results performance ablation: 42%", "order": 2},
+        {"content": "discussion limitation: small sample", "order": 3},
+    ]
+    with patch(
+        "open_notebook.graphs.ask.repo_query", new=AsyncMock(return_value=records)
+    ) as query:
+        evidence, selected = await source_evidence("source:paper", full_text)
+    assert selected
+    assert "42%" in evidence
+    assert "small sample" in evidence
+    assert "late section" in evidence
+    assert len(evidence) < 16000 + 100
+    assert query.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_survey_uses_source_evidence_and_marks_inference():
+    papers = [
+        {
+            "id": f"source:{label}",
+            "title": label,
+            "truncated": False,
+            "research_question": f"Question {label}",
+            "method": f"Method {label}",
+            "innovation": "未在文献中报告",
+            "experiments_and_results": f"Result {label}",
+            "limitations": "未在文献中报告",
+        }
+        for label in ("a", "b")
+    ]
+    result = await write_survey(
+        cast(ThreadState, {"comparison": papers, "topic": "Offline optimization"}),
+        EMPTY_CONFIG,
+    )
+    report = result["final_answer"]
+    assert "# 研究主题：Offline optimization" in report
+    assert "## 5. 横向对比表" in report
+    assert "| 文献 | 研究问题 |" in report
+    assert "## 4. 技术发展脉络" in report
+    assert "系统综合归纳" in report
+    assert "不代表论文作者原始结论" in report
+    assert "[source:a]" in report and "[source:b]" in report
+
+
+@pytest.mark.asyncio
+async def test_comparison_rejects_unsupported_experimental_number():
+    sources = [
+        SimpleNamespace(
+            id="source:a", title="A", full_text="Experiment measured 42 points"
+        ),
+        SimpleNamespace(
+            id="source:b", title="B", full_text="Experiment measured 55 points"
+        ),
+    ]
+    notebook = MagicMock()
+    notebook.get_sources = AsyncMock(return_value=sources)
+    fields = {
+        "research_question": "未在文献中报告",
+        "method": "未在文献中报告",
+        "innovation": "未在文献中报告",
+        "experiments_and_results": "Result 999 points",
+        "limitations": "未在文献中报告",
+    }
+    model = _model_returning(json.dumps(fields))
+    with (
+        patch(
+            "open_notebook.graphs.ask.Notebook.get",
+            new=AsyncMock(return_value=notebook),
+        ),
+        patch(
+            "open_notebook.graphs.ask.provision_langchain_model",
+            new=AsyncMock(return_value=model),
+        ),
+    ):
+        result = await compare_sources(
+            cast(
+                ThreadState, {"question": "Compare", "notebook_ids": ["notebook:one"]}
+            ),
+            EMPTY_CONFIG,
+        )
+    assert all(
+        p["experiments_and_results"] == "未在文献中报告" for p in result["comparison"]
+    )
