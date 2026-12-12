@@ -136,9 +136,9 @@
   /* --------------------------------------------------------------
      core palette — the owned hues, red-free
      -------------------------------------------------------------- */
-  --fern: #2e6b4f;
-  --fern-deep: #245740;
-  --fern-tint: #dfeae2;
+  --fern: #2853b6;
+  --fern-deep: #183c90;
+  --fern-tint: #e2ebff;
 
   --sage: #5e7a54;
   --sage-deep: #47603f;
@@ -174,25 +174,25 @@
   /* --------------------------------------------------------------
      semantic raws — surfaces, ink, hairlines, action, danger
      -------------------------------------------------------------- */
-  --bg: #f5f5f2;
-  --bg-deep: #eeeee9;
-  --surface: #fefefc;
+  --bg: #f6f8fc;
+  --bg-deep: #eef2fa;
+  --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-recessed: #f4f4f0;
-  --surface-sunken: #ecece7;
+  --surface-recessed: #f3f6fc;
+  --surface-sunken: #e8eef8;
 
-  --ink: #23252a;
+  --ink: #162644;
   --ink-soft: #565a61;
   --ink-faint: #878b92;
   --ink-faintest: #a8abb1;
 
-  --line: #e0e0da;
-  --line-soft: #e8e8e2;
-  --line-strong: #23252a;
+  --line: #dbe2ee;
+  --line-soft: #e7ecf4;
+  --line-strong: #162644;
 
-  --primary: #2e6b4f;
-  --primary-hover: #245740;
-  --on-primary: #f1f8f3;
+  --primary: #2853b6;
+  --primary-hover: #183c90;
+  --on-primary: #ffffff;
 
   --danger: #b0432d;
   --danger-deep: #93341f;
@@ -262,7 +262,7 @@
   /* --------------------------------------------------------------
      shadcn semantic slots — the contract existing components use
      -------------------------------------------------------------- */
-  --radius: 5px;
+  --radius: 10px;
   --background: var(--bg);
   --foreground: var(--ink);
   --card: var(--surface);
@@ -300,9 +300,9 @@
    ========================================================================== */
 .dark {
   /* core palette */
-  --fern: #55b285;
-  --fern-deep: #6cc298;
-  --fern-tint: #1b2f25;
+  --fern: #91b4ff;
+  --fern-deep: #b6ccff;
+  --fern-tint: #202f50;
   --sage: #93b084;
   --sage-deep: #a8c299;
   --sage-tint: #232b1d;
@@ -344,9 +344,9 @@
   --line-soft: #26282d;
   --line-strong: #ecedea;
 
-  --primary: #3d8e67;
-  --primary-hover: #479e74;
-  --on-primary: #ecf7f0;
+  --primary: #355fc2;
+  --primary-hover: #416ad0;
+  --on-primary: #ffffff;
 
   --danger: #df7c63;
   --danger-deep: #e9937d;

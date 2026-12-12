@@ -49,7 +49,10 @@ export default function SearchPage() {
 
   // Ask state
   const [askQuestion, setAskQuestion] = useState(urlMode === 'ask' ? urlQuery : '')
-  const [analysisMode, setAnalysisMode] = useState<'ask' | 'compare' | 'survey'>('ask')
+  const requestedAnalysis = searchParams?.get('analysis')
+  const [analysisMode, setAnalysisMode] = useState<'ask' | 'compare' | 'survey'>(
+    !urlQuery && (requestedAnalysis === 'compare' || requestedAnalysis === 'survey') ? requestedAnalysis : 'ask'
+  )
 
   // Advanced models dialog
   const [showAdvancedModels, setShowAdvancedModels] = useState(false)
@@ -199,13 +202,28 @@ export default function SearchPage() {
                 </p>
               </CardHeader>
               <CardContent className="space-y-4">
+                <div className="grid gap-2 sm:grid-cols-3 rounded-xl bg-muted p-2 text-sm">
+                  {(['ask', 'compare', 'survey'] as const).map((mode) => (
+                    <Button aria-pressed={analysisMode === mode} key={mode} type="button" size="sm" variant={analysisMode === mode ? 'default' : 'outline'}
+                      disabled={ask.isStreaming} onClick={() => setAnalysisMode(mode)}>
+                      {mode === 'ask' ? t('searchPage.paperQuestions') : mode === 'compare' ? t('searchPage.comparePapers') : t('searchPage.surveyPapers')}
+                    </Button>
+                  ))}
+                </div>
+                {analysisMode !== 'ask' && (
+                  <p className="text-xs text-muted-foreground">
+                    {analysisMode === 'survey' ? t('searchPage.surveyHint') : t('searchPage.compareHint')}
+                    {scopeNotebookIds.length !== 1 && ` ${t('searchPage.selectOneNotebook')}`}
+                  </p>
+                )}
+
                 {/* Question Input */}
                 <div className="space-y-2">
-                  <Label htmlFor="ask-question">{t('searchPage.question')}</Label>
+                  <Label htmlFor="ask-question">{analysisMode === 'survey' ? t('searchPage.surveyPapers') : t('searchPage.question')}</Label>
                   <Textarea
                     id="ask-question"
                     name="ask-question"
-                    placeholder={t('searchPage.enterQuestionPlaceholder')}
+                    placeholder={analysisMode === 'survey' ? t('searchPage.surveyHint') : t('searchPage.enterQuestionPlaceholder')}
                     value={askQuestion}
                     onChange={(e) => setAskQuestion(e.target.value)}
                     onKeyDown={(e) => {
@@ -236,21 +254,6 @@ export default function SearchPage() {
                   onChange={setScopeNotebookIds}
                   disabled={ask.isStreaming}
                 />
-                <div className="flex flex-wrap gap-2 text-sm">
-                  {(['ask', 'compare', 'survey'] as const).map((mode) => (
-                    <Button key={mode} type="button" size="sm" variant={analysisMode === mode ? 'default' : 'outline'}
-                      disabled={ask.isStreaming} onClick={() => setAnalysisMode(mode)}>
-                      {mode === 'ask' ? t('searchPage.ask') : mode === 'compare' ? t('searchPage.comparePapers') : t('searchPage.surveyPapers')}
-                    </Button>
-                  ))}
-                </div>
-                {analysisMode !== 'ask' && (
-                  <p className="text-xs text-muted-foreground">
-                    {analysisMode === 'survey' ? t('searchPage.surveyHint') : t('searchPage.compareHint')}
-                    {scopeNotebookIds.length !== 1 && ` ${t('searchPage.selectOneNotebook')}`}
-                  </p>
-                )}
-
                 {/* Models Display */}
                 {!hasEmbeddingModel && analysisMode === 'ask' ? (
                   <div className="flex items-center gap-2 p-3 text-sm text-warn bg-warn-tint rounded-md">

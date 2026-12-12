@@ -1,5 +1,7 @@
 'use client'
 
+import { ResearchMark } from '@/components/common/ResearchMark'
+
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuth } from '@/lib/hooks/use-auth'
@@ -80,7 +82,7 @@ export function LoginForm() {
   // If we still don't know if auth is required (connection error), show error
   if (authRequired === null) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background p-4">
+      <div className="min-h-screen flex items-center justify-center bg-linear-to-br from-fern-tint via-background to-teal-tint p-4">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
             <CardTitle>{t('common.connectionError')}</CardTitle>
@@ -138,10 +140,11 @@ export function LoginForm() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+    <div className="min-h-screen flex items-center justify-center bg-linear-to-br from-fern-tint via-background to-teal-tint p-4">
       <Card className="w-full max-w-md">
         <CardHeader className="text-center">
-          <CardTitle>{t('auth.loginTitle')}</CardTitle>
+          <ResearchMark className="mx-auto mb-3 size-14" />
+          <CardTitle className="text-2xl tracking-wider">{t('auth.loginTitle')}</CardTitle>
           <CardDescription>
             {t('auth.loginDesc')}
           </CardDescription>
@@ -172,13 +175,6 @@ export function LoginForm() {
             >
               {isLoading ? t('auth.signingIn') : t('auth.signIn')}
             </Button>
-
-            {configInfo && (
-              <div className="text-xs text-center text-muted-foreground pt-2 border-t">
-                <div>{t('common.version')} {configInfo.version}</div>
-                <div className="font-mono text-[10px]">{configInfo.apiUrl}</div>
-              </div>
-            )}
           </form>
         </CardContent>
       </Card>

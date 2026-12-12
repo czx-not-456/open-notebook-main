@@ -31,8 +31,8 @@ const splineSansMono = Spline_Sans_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Open Notebook",
-  description: "Privacy-focused research and knowledge management",
+  title: "研迹 · 科研文献调研智能体",
+  description: "按课题整理文献，对比研究方法与实验结果，追溯原文证据。",
 };
 
 export default function RootLayout({
