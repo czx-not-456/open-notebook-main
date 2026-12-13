@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Notebook literature comparison in Ask.** An optional comparison mode reads each parsed source in one notebook, produces a cited cross-paper table, and summarizes methods, evidence, limitations and research gaps. Regular Ask remains unchanged.
 
 ### Changed
+- **Yanji research workspace.** Launch questions, comparisons and surveys from the notebook list. The sidebar and command palette now focus on literature research.
 - **Long-paper comparison evidence.** Uses existing source embedding chunks across paper sections, with a chunking fallback, instead of relying on a fixed opening excerpt.
 - **Docling options follow the document engine.** In Settings → Content Processing, OCR, formulas, image descriptions and the vision endpoint fields are disabled while the document engine is **Simple**, which never uses them, with a hint explaining why. Their saved values are kept (#1651)
 
